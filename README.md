@@ -60,6 +60,7 @@ Zmienne środowiskowe są opisane w plikach `.env.schema` i walidowane przez Var
 Najważniejsze zmienne:
 
 - `DATABASE_URL` — adres połączenia z bazą PostgreSQL.
+- `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` — konfiguracja magazynu S3 dla zdjęć (domyślnie lokalne MinIO uruchamiane przez Docker Compose).
 - `PORT` — port backendu, domyślnie `3000`.
 - `BETTER_AUTH_URL` — adres backendu, domyślnie `http://localhost:3000`.
 - `BETTER_AUTH_SECRET` — sekret używany do uwierzytelniania.
@@ -87,6 +88,8 @@ pnpm dev
 Aplikacja: http://localhost:3001  
 
 Dokumentacja API: http://localhost:3000/api/docs  
+
+Konsola MinIO (S3): http://localhost:9001  
 
 Do wysłania zgłoszenia potrzebny jest budynek zapisany w bazie oraz, w przypadku usterki w mieszkaniu, przypisany do niego lokal. 
 

@@ -6,7 +6,7 @@ import {
   ROLES,
   type AssignResidentApartment,
 } from '@building-management/contracts';
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiCookieAuth,
@@ -44,5 +44,14 @@ export class ResidentsController {
     @Body({ schema: AssignResidentApartmentSchema }) body: AssignResidentApartment,
   ) {
     return this.residentsService.assignApartment(id, body.apartmentId);
+  }
+
+  @Delete(':id/apartment')
+  @Roles([ROLES.ADMIN])
+  @ApiOkResponse({ standardSchema: ResidentListItemSchema })
+  @ApiBadRequestResponse({ description: 'Niepoprawne dane wejściowe', standardSchema: ErrorResponseSchema })
+  @ApiNotFoundResponse({ description: 'Mieszkaniec nie istnieje', standardSchema: ErrorResponseSchema })
+  unassignApartment(@Param('id', { schema: ResidentIdSchema }) id: string) {
+    return this.residentsService.unassignApartment(id);
   }
 }

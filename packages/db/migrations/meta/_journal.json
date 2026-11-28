@@ -36,6 +36,13 @@
       "when": 1795442507505,
       "tag": "0004_issue_number",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795880146716,
+      "tag": "0005_issue_status_cancelled",
+      "breakpoints": true
     }
   ]
 }
