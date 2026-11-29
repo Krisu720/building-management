@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { FieldError } from '@/components/ui/field-error';
 import { RequestAttachments } from './request-attachments';
+import { CommonIssues, commonIssuesQueryKey } from './common-issues';
 import { createIssuePayload } from './issue-payload';
 import {
   getIssuesFindAllQueryKey,
@@ -287,6 +288,9 @@ export function MaintenanceRequestForm() {
       const issue = await createIssue.mutateAsync({
         data: createIssuePayload(values),
       });
+      if (values.scope === 'common') {
+        void queryClient.invalidateQueries({ queryKey: commonIssuesQueryKey });
+      }
       void queryClient.invalidateQueries({
         queryKey: getIssuesFindAllQueryKey(),
       });
@@ -570,6 +574,10 @@ export function MaintenanceRequestForm() {
                   />
                 </div>
               </div>
+
+              {scope === 'common' && location && (
+                <CommonIssues key={location.building.id} buildingId={location.building.id} />
+              )}
 
               <div>
                 <label className={labelClassName} htmlFor={id + '-description'}>

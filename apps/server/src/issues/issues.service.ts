@@ -16,12 +16,13 @@ import {
 } from '@building-management/db';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { hasRole, type RoleInput } from '../auth/roles.util.js';
 import { PhotosService } from '../photos/photos.service.js';
@@ -32,6 +33,7 @@ export interface IssueActor {
 }
 
 const OPEN_COMMON_ISSUE_STATUSES: IssueStatus[] = ['new', 'in_progress'];
+const ISSUE_CONFLICT_MESSAGE = 'Zgłoszenie zmieniło się. Odśwież listę i spróbuj ponownie.';
 
 @Injectable()
 export class IssuesService {
@@ -153,12 +155,21 @@ export class IssuesService {
   }
 
   async assignTechnician(issueId: string, technicianId: string | null) {
-    await this.getIssueOrThrow(issueId);
+    const existing = await this.getIssueOrThrow(issueId);
+    if (existing.status === 'cancelled') {
+      throw new BadRequestException('Nie można zmienić przypisania anulowanego zgłoszenia');
+    }
     if (technicianId !== null) {
       await this.assertTechnician(technicianId);
     }
 
-    await this.db.update(issues).set({ technicianId }).where(eq(issues.id, issueId));
+    const [changed] = await this.db.update(issues)
+      .set({ technicianId })
+      .where(and(eq(issues.id, issueId), ne(issues.status, 'cancelled')))
+      .returning({ id: issues.id });
+    if (!changed) {
+      throw new ConflictException(ISSUE_CONFLICT_MESSAGE);
+    }
     const [updated] = await this.list({ id: issueId });
     return updated!;
   }
@@ -188,7 +199,15 @@ export class IssuesService {
 
     if (existing.status !== data.status) {
       await this.db.transaction(async (tx) => {
-        await tx.update(issues).set({ status: data.status }).where(eq(issues.id, issueId));
+        const [changed] = await tx.update(issues)
+          .set({ status: data.status })
+          .where(and(
+            eq(issues.id, issueId),
+            eq(issues.status, existing.status),
+            isAdmin ? undefined : eq(issues.technicianId, actor.userId),
+          ))
+          .returning({ id: issues.id });
+        if (!changed) throw new ConflictException(ISSUE_CONFLICT_MESSAGE);
         await tx.insert(issueHistory).values({
           issueId,
           status: data.status,
@@ -213,7 +232,11 @@ export class IssuesService {
     }
 
     await this.db.transaction(async (tx) => {
-      await tx.update(issues).set({ status: 'cancelled' }).where(eq(issues.id, issueId));
+      const [changed] = await tx.update(issues)
+        .set({ status: 'cancelled' })
+        .where(and(eq(issues.id, issueId), eq(issues.reporterId, userId), eq(issues.status, 'new')))
+        .returning({ id: issues.id });
+      if (!changed) throw new ConflictException(ISSUE_CONFLICT_MESSAGE);
       await tx.insert(issueHistory).values({
         issueId,
         status: 'cancelled',
@@ -235,7 +258,11 @@ export class IssuesService {
     }
 
     await this.db.transaction(async (tx) => {
-      await tx.update(issues).set({ status: 'new' }).where(eq(issues.id, issueId));
+      const [changed] = await tx.update(issues)
+        .set({ status: 'new' })
+        .where(and(eq(issues.id, issueId), eq(issues.status, 'resolved'), eq(issues.reporterId, userId)))
+        .returning({ id: issues.id });
+      if (!changed) throw new ConflictException(ISSUE_CONFLICT_MESSAGE);
       await tx.insert(issueHistory).values({
         issueId,
         status: 'new',

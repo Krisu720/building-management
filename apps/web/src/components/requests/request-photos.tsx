@@ -10,7 +10,7 @@ const controlClassName =
 export function RequestPhotos({ photos }: { photos: readonly IssuePhoto[] }) {
   return (
     <Lightbox.Root itemIds={photos.map(({ id }) => id)}>
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         {photos.map((photo, index) => (
           <Lightbox.Trigger
             key={photo.id}

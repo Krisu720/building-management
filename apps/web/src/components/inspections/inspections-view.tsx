@@ -43,6 +43,7 @@ import {
 } from '@/lib/api/generated';
 import type { InspectionListItem } from '@/lib/api/models';
 import { getPanelRole, isAdmin } from '@/lib/user-display';
+import { InspectionCompletion } from './inspection-completion';
 import {
   createInspectionFormSchema,
   getInspectionTechnicians,
@@ -249,6 +250,8 @@ function InspectionsListSection({
         <ul aria-label={heading} className="divide-y divide-[#edf0f5]">
           {inspections.map((inspection) => {
             const status = inspectionStatuses[inspection.status];
+            const canComplete = technician &&
+              (inspection.status === 'scheduled' || inspection.status === 'in_progress');
             return (
               <li
                 key={inspection.id}
@@ -310,7 +313,8 @@ function InspectionsListSection({
                       </div>
                     )}
                   </dl>
-                  {technician && inspection.result?.trim() && (
+                  {canComplete && <InspectionCompletion inspection={inspection} />}
+                  {technician && !canComplete && inspection.result?.trim() && (
                     <div className="mt-4 border-t border-[#edf0f5] pt-3 text-[13px]">
                       <h4 className="font-medium text-[#263448]">
                         Wynik przeglądu

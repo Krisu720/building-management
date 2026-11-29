@@ -88,6 +88,7 @@ export class PhotosService {
     if (!isAdmin && issue.reporterId !== actor.userId) {
       throw new ForbiddenException('Możesz dodawać zdjęcia tylko do własnych zgłoszeń');
     }
+    this.assertIssueAllowsPhotoChanges(issue.status);
 
     if (!files || files.length === 0) {
       throw new BadRequestException('Wybierz co najmniej jedno zdjęcie do przesłania');
@@ -127,10 +128,13 @@ export class PhotosService {
         uploadedKeys.push(key);
       }
 
-      const inserted = await this.db
-        .insert(photos)
-        .values(uploadedKeys.map((filePath) => ({ issueId, filePath })))
-        .returning({ id: photos.id, issueId: photos.issueId, createdAt: photos.createdAt });
+      const inserted = await this.db.transaction(async (tx) => {
+        const currentIssue = await this.getIssueOrThrow(issueId, tx);
+        this.assertIssueAllowsPhotoChanges(currentIssue.status);
+        return tx.insert(photos)
+          .values(uploadedKeys.map((filePath) => ({ issueId, filePath })))
+          .returning({ id: photos.id, issueId: photos.issueId, createdAt: photos.createdAt });
+      });
 
       return inserted.map((photo) => ({
         id: photo.id,
@@ -187,18 +191,8 @@ export class PhotosService {
 
     const isAdmin = hasRole(actor.role, ROLES.ADMIN);
 
-    if (!isAdmin) {
-      if (photo.issueId) {
-        const issue = await this.getIssueOrThrow(photo.issueId);
-        if (issue.reporterId !== actor.userId) {
-          throw new ForbiddenException('Możesz usuwać zdjęcia tylko z własnych zgłoszeń');
-        }
-        if (issue.status !== 'new') {
-          throw new BadRequestException(
-            'Można usuwać zdjęcia tylko przed rozpoczęciem realizacji zgłoszenia',
-          );
-        }
-      } else if (photo.inspectionId) {
+    if (!isAdmin && !photo.issueId) {
+      if (photo.inspectionId) {
         const inspection = await this.getInspectionOrThrow(photo.inspectionId);
         if (
           !hasRole(actor.role, ROLES.TECHNICIAN) ||
@@ -211,10 +205,23 @@ export class PhotosService {
       }
     }
 
-    const [deleted] = await this.db
-      .delete(photos)
-      .where(eq(photos.id, photoId))
-      .returning({ filePath: photos.filePath });
+    const [deleted] = await this.db.transaction(async (tx) => {
+      if (photo.issueId) {
+        const issue = await this.getIssueOrThrow(photo.issueId, tx);
+        if (!isAdmin && issue.reporterId !== actor.userId) {
+          throw new ForbiddenException('Możesz usuwać zdjęcia tylko z własnych zgłoszeń');
+        }
+        this.assertIssueAllowsPhotoChanges(issue.status);
+        if (!isAdmin && issue.status !== 'new') {
+          throw new BadRequestException(
+            'Można usuwać zdjęcia tylko przed rozpoczęciem realizacji zgłoszenia',
+          );
+        }
+      }
+      return tx.delete(photos)
+        .where(eq(photos.id, photoId))
+        .returning({ filePath: photos.filePath });
+    });
 
     if (!deleted) {
       throw new NotFoundException(`Zdjęcie ${photoId} nie istnieje`);
@@ -223,8 +230,14 @@ export class PhotosService {
     await this.s3Storage.delete(deleted.filePath);
   }
 
-  private async getIssueOrThrow(issueId: string) {
-    const [issue] = await this.db
+  private assertIssueAllowsPhotoChanges(status: string) {
+    if (status === 'cancelled') {
+      throw new BadRequestException('Nie można zmieniać zdjęć anulowanego zgłoszenia');
+    }
+  }
+
+  private async getIssueOrThrow(issueId: string, tx?: Pick<Database, 'select'>) {
+    const query = (tx ?? this.db)
       .select({
         id: issues.id,
         status: issues.status,
@@ -235,6 +248,7 @@ export class PhotosService {
       })
       .from(issues)
       .where(eq(issues.id, issueId));
+    const [issue] = await (tx ? query.for('share') : query);
 
     if (!issue) {
       throw new NotFoundException(`Zgłoszenie ${issueId} nie istnieje`);
