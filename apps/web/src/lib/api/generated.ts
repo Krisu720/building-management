@@ -867,6 +867,74 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getResidentsAssignApartmentMutationOptions(options), queryClient);
     }
 
+export const getResidentsUnassignApartmentUrl = (id: string,) => {
+
+
+
+
+  return `/api/residents/${id}/apartment`
+}
+
+export const residentsUnassignApartment = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ResidentListItem> => {
+
+  return apiFetch<ResidentListItem>(getResidentsUnassignApartmentUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getResidentsUnassignApartmentMutationKey = () => ['residentsUnassignApartment'] as const;
+
+export const getResidentsUnassignApartmentMutationOptions = <TError = ErrorType<ErrorResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof residentsUnassignApartment>>, TError,ResidentsUnassignApartmentMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof residentsUnassignApartment>>, TError,ResidentsUnassignApartmentMutationVariables, TContext> => {
+
+const mutationKey = getResidentsUnassignApartmentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof residentsUnassignApartment>>, ResidentsUnassignApartmentMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  residentsUnassignApartment(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResidentsUnassignApartmentMutationResult = NonNullable<Awaited<ReturnType<typeof residentsUnassignApartment>>>
+
+    export type ResidentsUnassignApartmentMutationError = ErrorType<ErrorResponse | void>
+    export type ResidentsUnassignApartmentMutationVariables = {id: string}
+
+    export const useResidentsUnassignApartment = <TError = ErrorType<ErrorResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof residentsUnassignApartment>>, TError,ResidentsUnassignApartmentMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof residentsUnassignApartment>>,
+        TError,
+        ResidentsUnassignApartmentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResidentsUnassignApartmentMutationOptions(options), queryClient);
+    }
+
 export const getUsersFindAllUrl = (params?: UsersFindAllParams,) => {
   const normalizedParams = new URLSearchParams();
 

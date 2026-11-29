@@ -15,6 +15,7 @@ export default defineConfig({
           'Issues_findMine',
           'Residents_findAll',
           'Residents_assignApartment',
+          'Residents_unassignApartment',
           'Users_findAll',
           'Inspections_create',
           'Inspections_findAll',

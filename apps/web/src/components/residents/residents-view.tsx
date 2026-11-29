@@ -6,7 +6,7 @@ import { getApiErrorMessage } from '@/lib/api/fetch';
 import { useResidentsFindAll } from '@/lib/api/generated';
 import type { ResidentListItem } from '@/lib/api/models';
 import { getInitials, isAdmin } from '@/lib/user-display';
-import { ResidentAssignment } from './resident-assignment';
+import { ResidentAssignment, ResidentUnassignment } from './resident-assignment';
 
 const headingCell = 'py-3 text-left font-medium text-[#475569]';
 const dateFormatter = new Intl.DateTimeFormat('pl-PL', {
@@ -151,10 +151,13 @@ function ResidentsTable({
                       <span className="block font-medium text-[#263448]">
                         {resident.buildingName}
                       </span>
-                      <span className="block">
-                        {resident.buildingAddress} · mieszkanie{' '}
-                        {resident.apartmentNumber}
-                      </span>
+                      <div className="flex items-center gap-1">
+                        <span className="min-w-0">
+                          {resident.buildingAddress} · mieszkanie{' '}
+                          {resident.apartmentNumber}
+                        </span>
+                        <ResidentUnassignment resident={resident} />
+                      </div>
                     </>
                   )}
                 </td>

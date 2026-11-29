@@ -940,6 +940,38 @@
         ]
       }
     },
+    "/api/issues/reporter-location": {
+      "get": {
+        "operationId": "Issues_getReporterLocation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueReporterLocation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak sesji"
+          },
+          "403": {
+            "description": "Brak uprawnień"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "issues"
+        ]
+      }
+    },
     "/api/issues/{id}": {
       "get": {
         "operationId": "Issues_findOne",
@@ -2555,6 +2587,72 @@
           "photos",
           "createdAt",
           "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "IssueReporterLocation": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "building": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "address"
+                ],
+                "additionalProperties": false
+              },
+              "apartment": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "number": {
+                    "type": "string"
+                  },
+                  "buildingId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "number",
+                  "buildingId"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "building",
+              "apartment"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "location"
         ],
         "additionalProperties": false
       },

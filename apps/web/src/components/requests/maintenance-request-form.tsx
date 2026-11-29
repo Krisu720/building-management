@@ -24,17 +24,14 @@ import { FieldError } from '@/components/ui/field-error';
 import { RequestAttachments } from './request-attachments';
 import { createIssuePayload } from './issue-payload';
 import {
-  getApartmentsFindAllQueryKey,
   getIssuesFindAllQueryKey,
   getIssuesFindMineQueryKey,
-  useApartmentsFindAll,
-  useBuildingsFindAll,
   useIssuesCreate,
 } from '@/lib/api/generated';
-import type { Apartment, Issue } from '@/lib/api/models';
-import { getApiErrorMessage } from '@/lib/api/fetch';
+import type { Issue } from '@/lib/api/models';
+import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
 import { formatIssueNumber } from '@/lib/issue-number';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createIssueFormSchema,
   getIssueDescription,
@@ -203,9 +200,32 @@ function RequestGuidance() {
 
 export function MaintenanceRequestForm() {
   const queryClient = useQueryClient();
-  const buildingsQuery = useBuildingsFindAll();
-  const buildings = buildingsQuery.data ?? emptyBuildings;
+  const locationQuery = useQuery({
+    queryKey: ['/api/issues/reporter-location'],
+    queryFn: ({ signal }) =>
+      apiFetch<{ location: { building: IssueBuilding; apartment: IssueApartment } | null }>(
+        '/api/issues/reporter-location',
+        { signal },
+      ),
+  });
+  const location = locationQuery.data?.location;
+  const buildings = location ? [location.building] : emptyBuildings;
+  const apartments = location ? [location.apartment] : emptyApartments;
   const createIssue = useIssuesCreate();
+  const uploadPhotos = useMutation({
+    mutationFn: ({ issueId, files }: { issueId: string; files: File[] }) => {
+      const body = new FormData();
+      for (const file of files) body.append('photos', file);
+      return apiFetch(`/api/photos/issues/${encodeURIComponent(issueId)}`, {
+        method: 'POST',
+        body,
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: getIssuesFindAllQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getIssuesFindMineQueryKey() });
+    },
+  });
   const submissionInFlight = useRef(false);
   const id = useId();
   const confirmationRef = useRef<HTMLDivElement>(null);
@@ -226,12 +246,7 @@ export function MaintenanceRequestForm() {
   } = useForm<IssueFormInput, unknown, IssueFormValues>({
     resolver: (values, context, options) =>
       standardSchemaResolver(
-        createIssueFormSchema(
-          buildings,
-          queryClient.getQueryData<Apartment[]>(
-            getApartmentsFindAllQueryKey({ buildingId: values.buildingId }),
-          ) ?? emptyApartments,
-        ),
+        createIssueFormSchema(buildings, apartments),
       )(values, context, options),
     defaultValues,
     shouldUnregister: true,
@@ -245,13 +260,7 @@ export function MaintenanceRequestForm() {
   const description = useWatch({ control, name: 'description' }) ?? '';
   const isApartment = scope === 'apartment';
   const buildingId = useWatch({ control, name: 'buildingId' });
-  const apartmentsQuery = useApartmentsFindAll(
-    { buildingId: buildingId || undefined },
-    { query: { enabled: !!buildingId && isApartment } },
-  );
-  const availableApartments = (apartmentsQuery.data ?? emptyApartments).filter(
-    (apartment) => apartment.buildingId === buildingId,
-  );
+  const availableApartments = location?.building.id === buildingId ? apartments : emptyApartments;
   const commonLocation = useWatch({ control, name: 'commonLocation' }) ?? '';
   const descriptionLimit =
     issueFormLimits.description -
@@ -289,6 +298,9 @@ export function MaintenanceRequestForm() {
         buildingLabel: building.name + ' — ' + building.address,
         apartmentLabel: apartment?.number ?? null,
       });
+      if (values.photos.length > 0) {
+        uploadPhotos.mutate({ issueId: issue.id, files: values.photos });
+      }
       reset(defaultValues);
       setAttachmentVersion((value) => value + 1);
     } catch (error) {
@@ -301,6 +313,7 @@ export function MaintenanceRequestForm() {
   function startNewRequest() {
     setConfirmation(null);
     createIssue.reset();
+    uploadPhotos.reset();
     requestAnimationFrame(() => setFocus('title'));
   }
 
@@ -420,15 +433,15 @@ export function MaintenanceRequestForm() {
                       className={selectClassName}
                       id={id + '-building'}
                       disabled={
-                        buildingsQuery.isLoading ||
-                        buildingsQuery.isError ||
+                        locationQuery.isLoading ||
+                        locationQuery.isError ||
                         !buildings.length
                       }
                       aria-required="true"
                       aria-invalid={!!errors.buildingId}
                       aria-describedby={
                         [
-                          (!buildings.length || buildingsQuery.isError) &&
+                          (!buildings.length || locationQuery.isError) &&
                             id + '-building-hint',
                           errors.buildingId && id + '-building-error',
                         ]
@@ -440,13 +453,13 @@ export function MaintenanceRequestForm() {
                       })}
                     >
                       <option value="">
-                        {buildingsQuery.isLoading
-                          ? 'Ładowanie budynków…'
-                          : buildingsQuery.isError
-                            ? 'Nie udało się pobrać budynków'
+                        {locationQuery.isLoading
+                          ? 'Ładowanie przypisania…'
+                          : locationQuery.isError
+                            ? 'Nie udało się pobrać przypisania'
                             : buildings.length
                               ? 'Wybierz budynek'
-                              : 'Brak dostępnych budynków'}
+                              : 'Brak przypisanego budynku'}
                       </option>
                       {buildings.map((building) => (
                         <option key={building.id} value={building.id}>
@@ -464,21 +477,21 @@ export function MaintenanceRequestForm() {
                     id={id + '-building-error'}
                     message={errors.buildingId?.message}
                   />
-                  {(!buildings.length || buildingsQuery.isError) && (
+                  {(!buildings.length || locationQuery.isError) && (
                     <p
                       id={id + '-building-hint'}
                       className="mt-1.5 text-[11px] leading-relaxed text-[#8792a2]"
                     >
-                      {buildingsQuery.isError
-                        ? getApiErrorMessage(buildingsQuery.error)
-                        : buildingsQuery.isLoading
-                          ? 'Ładowanie listy budynków…'
-                          : 'Nie ma jeszcze budynków do wyboru.'}
-                      {buildingsQuery.isError && (
+                      {locationQuery.isError
+                        ? getApiErrorMessage(locationQuery.error)
+                        : locationQuery.isLoading
+                          ? 'Ładowanie przypisania mieszkania…'
+                          : 'Skontaktuj się z administracją, aby przypisała Ci mieszkanie.'}
+                      {locationQuery.isError && (
                         <button
                           type="button"
-                          disabled={buildingsQuery.isFetching}
-                          onClick={() => void buildingsQuery.refetch()}
+                          disabled={locationQuery.isFetching}
+                          onClick={() => void locationQuery.refetch()}
                           className="ml-2 font-medium text-[#0866f5] underline underline-offset-2 disabled:opacity-50"
                         >
                           Spróbuj ponownie
@@ -504,38 +517,18 @@ export function MaintenanceRequestForm() {
                           key="apartment"
                           className={selectClassName}
                           id={id + '-location'}
-                          disabled={
-                            !buildingId ||
-                            apartmentsQuery.isLoading ||
-                            apartmentsQuery.isError ||
-                            !availableApartments.length
-                          }
+                          disabled={!availableApartments.length || locationQuery.isError}
                           aria-required="true"
                           aria-invalid={!!errors.apartmentId}
                           aria-describedby={
-                            [
-                              (!buildingId ||
-                                apartmentsQuery.isLoading ||
-                                apartmentsQuery.isError ||
-                                !availableApartments.length) &&
-                                id + '-apartment-hint',
-                              errors.apartmentId && id + '-location-error',
-                            ]
-                              .filter(Boolean)
-                              .join(' ') || undefined
+                            errors.apartmentId ? id + '-location-error' : undefined
                           }
                           {...register('apartmentId')}
                         >
                           <option value="">
-                            {!buildingId
-                              ? 'Najpierw wybierz budynek'
-                              : apartmentsQuery.isLoading
-                                ? 'Ładowanie mieszkań…'
-                                : apartmentsQuery.isError
-                                  ? 'Nie udało się pobrać mieszkań'
-                                  : availableApartments.length
-                                    ? 'Wybierz mieszkanie'
-                                    : 'Brak dostępnych mieszkań'}
+                            {availableApartments.length
+                              ? 'Wybierz mieszkanie'
+                              : 'Najpierw wybierz budynek'}
                           </option>
                           {availableApartments.map((apartment) => (
                             <option key={apartment.id} value={apartment.id}>
@@ -575,34 +568,6 @@ export function MaintenanceRequestForm() {
                         : errors.commonLocation?.message
                     }
                   />
-                  {isApartment &&
-                    (!buildingId ||
-                      apartmentsQuery.isLoading ||
-                      apartmentsQuery.isError ||
-                      !availableApartments.length) && (
-                      <p
-                        id={id + '-apartment-hint'}
-                        className="mt-1.5 text-[11px] leading-relaxed text-[#8792a2]"
-                      >
-                        {!buildingId
-                          ? 'Mieszkania są przypisane do wybranego budynku.'
-                          : apartmentsQuery.isError
-                            ? getApiErrorMessage(apartmentsQuery.error)
-                            : apartmentsQuery.isLoading
-                              ? 'Ładowanie listy mieszkań…'
-                              : 'W tym budynku nie ma jeszcze mieszkań do wyboru.'}
-                        {buildingId && apartmentsQuery.isError && (
-                          <button
-                            type="button"
-                            disabled={apartmentsQuery.isFetching}
-                            onClick={() => void apartmentsQuery.refetch()}
-                            className="ml-2 font-medium text-[#0866f5] underline underline-offset-2 disabled:opacity-50"
-                          >
-                            Spróbuj ponownie
-                          </button>
-                        )}
-                      </p>
-                    )}
                 </div>
               </div>
 
@@ -672,12 +637,9 @@ export function MaintenanceRequestForm() {
                   type="submit"
                   disabled={
                     isSending ||
-                    buildingsQuery.isError ||
+                    locationQuery.isError ||
                     !buildings.length ||
-                    (isApartment &&
-                      (apartmentsQuery.isLoading ||
-                        apartmentsQuery.isError ||
-                        !availableApartments.length))
+                    (isApartment && !availableApartments.length)
                   }
                   className={
                     pressClassName +
@@ -767,6 +729,27 @@ export function MaintenanceRequestForm() {
                   {confirmation.issue.description}
                 </p>
               </div>
+              {uploadPhotos.isPending && (
+                <p aria-live="polite" className="mb-3 text-[13px] text-[#40506a]">
+                  Przesyłanie zdjęć…
+                </p>
+              )}
+              {uploadPhotos.isError && (
+                <div className="mb-4 space-y-2 text-[13px] text-[#a03830]">
+                  <p role="alert">
+                    Nie udało się przesłać zdjęć. {getApiErrorMessage(uploadPhotos.error)}
+                  </p>
+                  <button
+                    type="button"
+                    className="min-h-10 rounded-md border border-[#dfe5ed] px-4 font-medium hover:bg-[#fff6f4]"
+                    onClick={() => {
+                      if (uploadPhotos.variables) uploadPhotos.mutate(uploadPhotos.variables);
+                    }}
+                  >
+                    Ponów przesyłanie zdjęć
+                  </button>
+                </div>
+              )}
               <Link
                 href="/my-requests"
                 className={
@@ -783,6 +766,7 @@ export function MaintenanceRequestForm() {
                   ' mt-7 inline-flex h-[40px] items-center gap-2 rounded-md border border-[#dfe5ed] px-4 text-[13px] font-medium text-[#40506a] hover:bg-[#f6f8fb]'
                 }
                 onClick={startNewRequest}
+                disabled={uploadPhotos.isPending}
               >
                 <ArrowRight size={16} aria-hidden="true" /> Wyślij kolejne
                 zgłoszenie

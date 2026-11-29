@@ -7,6 +7,7 @@ import {
   IssueHistoryItemSchema,
   IssueIdSchema,
   IssueListItemSchema,
+  IssueReporterLocationSchema,
   IssueSchema,
   IssueStatusSchema,
   ListCommonIssuesQuerySchema,
@@ -103,6 +104,13 @@ export class IssuesController {
     return this.issuesService.findCommon(session.user.id, query);
   }
 
+  @Get('reporter-location')
+  @UserHasPermission({ permission: { issue: ['create'] } })
+  @ApiOkResponse({ standardSchema: IssueReporterLocationSchema })
+  async getReporterLocation(@Session() session: UserSession) {
+    return { location: await this.issuesService.getReporterLocation(session.user.id) };
+  }
+
   @Get(':id')
   @UserHasPermission({ permission: { issue: ['read'] } })
   @ApiOkResponse({ standardSchema: IssueDetailSchema })
@@ -132,7 +140,7 @@ export class IssuesController {
   @ApiCreatedResponse({ standardSchema: IssueSchema })
   @ApiBadRequestResponse(badRequest)
   create(@Body({ schema: CreateIssueSchema }) body: CreateIssue, @Session() session: UserSession) {
-    return this.issuesService.create(body, session.user.id);
+    return this.issuesService.create(body, { userId: session.user.id, role: session.user.role });
   }
 
   @Patch(':id/assign')

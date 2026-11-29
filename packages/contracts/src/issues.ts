@@ -24,6 +24,13 @@ export function parseIssueNumber(input: string): number | null {
 
 export const IssueIdSchema = z.uuid();
 
+export const IssueReporterLocationSchema = z.object({
+  location: z.object({
+    building: z.object({ id: z.uuid(), name: z.string(), address: z.string() }),
+    apartment: z.object({ id: z.uuid(), number: z.string(), buildingId: z.uuid() }),
+  }).nullable(),
+}).meta({ id: 'IssueReporterLocation' });
+
 export const IssueStatusSchema = z.enum(issueStatus.enumValues).meta({ id: 'IssueStatus' });
 
 const IssueUserRefSchema = z.object({

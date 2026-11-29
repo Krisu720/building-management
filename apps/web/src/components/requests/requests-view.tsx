@@ -11,6 +11,7 @@ import {
   matchesIssueNumberQuery,
 } from '@/lib/issue-number';
 import { MaintenanceRequestForm } from './maintenance-request-form';
+import { RequestPhotos } from './request-photos';
 import { useIssuesFindAll, useIssuesFindMine } from '@/lib/api/generated';
 import { getApiErrorMessage } from '@/lib/api/fetch';
 import type { IssueListItem } from '@/lib/api/models';
@@ -31,6 +32,10 @@ const issueStatuses = {
   rejected: {
     label: 'Odrzucone',
     className: 'border-[#f0d2ce] bg-[#fff6f4] text-[#a03830]',
+  },
+  cancelled: {
+    label: 'Anulowane',
+    className: 'border-[#e5eaf1] bg-[#f7f8fa] text-[#526077]',
   },
 } satisfies Record<
   IssueListItem['status'],
@@ -118,6 +123,7 @@ function RequestItem({
             </dd>
           </div>
         </dl>
+        {!!issue.photos?.length && <RequestPhotos photos={issue.photos} />}
       </article>
     </li>
   );

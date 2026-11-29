@@ -13,4 +13,5 @@ export const IssueStatus = {
   in_progress: 'in_progress',
   resolved: 'resolved',
   rejected: 'rejected',
+  cancelled: 'cancelled',
 } as const;

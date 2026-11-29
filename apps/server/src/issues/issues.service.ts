@@ -40,11 +40,23 @@ export class IssuesService {
     private readonly photosService: PhotosService,
   ) {}
 
-  async create(data: CreateIssue, reporterId: string) {
+  async create(data: CreateIssue, actor: IssueActor) {
     const apartmentId = data.apartmentId ?? null;
-    await this.assertLocation(data.buildingId, apartmentId);
+    const reporterId = actor.userId;
+    const administrator = hasRole(actor.role, ROLES.ADMIN);
+    if (administrator) await this.assertLocation(data.buildingId, apartmentId);
 
     return this.db.transaction(async (tx) => {
+      if (!administrator) {
+        const [location] = await this.selectReporterLocation(tx, reporterId).for('share');
+        if (
+          location?.building.id !== data.buildingId ||
+          (apartmentId !== null && location.apartment.id !== apartmentId)
+        ) {
+          throw new ForbiddenException('Zgłoszenie musi dotyczyć przypisanego Ci mieszkania lub jego budynku.');
+        }
+      }
+
       const [issue] = await tx
         .insert(issues)
         .values({
@@ -60,6 +72,23 @@ export class IssuesService {
         .values({ issueId: issue!.id, status: issue!.status, changedBy: reporterId });
       return issue!;
     });
+  }
+
+  async getReporterLocation(userId: string) {
+    const [location] = await this.selectReporterLocation(this.db, userId);
+    return location ?? null;
+  }
+
+  private selectReporterLocation(db: Pick<Database, 'select'>, userId: string) {
+    return db
+      .select({
+        building: { id: buildings.id, name: buildings.name, address: buildings.address },
+        apartment: { id: apartments.id, number: apartments.number, buildingId: apartments.buildingId },
+      })
+      .from(user)
+      .innerJoin(apartments, eq(apartments.id, user.apartmentId))
+      .innerJoin(buildings, eq(buildings.id, apartments.buildingId))
+      .where(eq(user.id, userId));
   }
 
   findAll(query: ListIssuesQuery = {}) {
