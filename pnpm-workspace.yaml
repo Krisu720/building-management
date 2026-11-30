@@ -4,3 +4,5 @@ packages:
 allowBuilds:
   esbuild: true
   '@scarf/scarf': false
+minimumReleaseAgeExclude:
+  - '@reduxjs/toolkit@2.16.0'

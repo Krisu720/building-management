@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import pg from 'pg';
 
@@ -10,7 +11,7 @@ const building = {
 };
 // 1×1 px PNG
 const photo = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAQH/7I9PfQAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==',
   'base64',
 );
 
@@ -224,6 +225,76 @@ test('mieszkaniec wysyła zgłoszenie usterki w mieszkaniu', async ({
   await expect(preview.getByRole('img', { name: 'Zdjęcie 2 do zgłoszenia' })).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(preview).toBeHidden();
+<<<<<<< Updated upstream
+=======
+});
+
+test('mieszkaniec wysyła zdjęcie z formularza i otwiera je po odświeżeniu', async ({
+  page,
+  baseURL,
+}) => {
+  const form = await openForm(page, baseURL!);
+  const title = 'Usterka pieca w mieszkaniu';
+  const attachment = {
+    name: 'piec.webp',
+    mimeType: 'image/webp',
+    buffer: await readFile(new URL('../public/dashboard-technician.webp', import.meta.url)),
+  };
+  await form.getByRole('textbox', { name: 'Rodzaj usterki' }).fill(title);
+  await form.getByRole('combobox', { name: 'Budynek' }).selectOption(buildingId);
+  await form.getByRole('combobox', { name: 'Mieszkanie' }).selectOption(apartmentId);
+  await form.getByRole('textbox', { name: 'Opis problemu' }).fill('Woda wycieka spod zaworu.');
+  await form.locator('input[type="file"]').setInputFiles(attachment);
+  await expect(
+    form.getByRole('list', { name: 'Dodane zdjęcia' }).getByText(attachment.name),
+  ).toBeVisible();
+
+  const [upload] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.startsWith('/api/photos/issues/'),
+    ),
+    form.getByRole('button', { name: 'Wyślij zgłoszenie' }).click(),
+  ]);
+  expect(upload.status(), await upload.text()).toBe(201);
+  const savedPhotos = (await upload.json()) as { url: string }[];
+
+  try {
+    expect(savedPhotos).toHaveLength(1);
+    const [savedPhoto] = savedPhotos;
+    await expect(page.getByRole('heading', { name: 'Zgłoszenie wysłane' })).toBeVisible();
+    const { label } = await submittedIssueNumber(page);
+    await page.getByRole('main').getByRole('link', { name: 'Moje zgłoszenia' }).click();
+    await expect(page).toHaveURL(/\/my-requests$/);
+    await page.reload();
+
+    const item = page.getByRole('list', { name: 'Moje zgłoszenia' })
+      .getByRole('article', { name: title, exact: true });
+    await expect(item).toContainText(label);
+    await item.getByRole('button', { name: 'Powiększ zdjęcie 1' }).click();
+    const preview = page.getByRole('dialog', { name: 'Podgląd zdjęć zgłoszenia' });
+    const image = preview.getByRole('img', { name: 'Zdjęcie 1 do zgłoszenia' });
+    await expect(image).toHaveAttribute('src', savedPhoto!.url);
+    await expect(image).toBeVisible();
+    await expect(image).toBeInViewport({ ratio: 0.9 });
+    await expect.poll(() => image.evaluate((element) => {
+      const photo = element as HTMLImageElement;
+      const { width, height } = photo.getBoundingClientRect();
+      return Math.min(photo.naturalWidth, photo.naturalHeight, width, height);
+    })).toBeGreaterThanOrEqual(64);
+
+    const downloaded = await page.request.get(savedPhoto!.url);
+    await expect(downloaded).toBeOK();
+    expect(downloaded.headers()['content-type']).toBe(attachment.mimeType);
+    expect(await downloaded.body()).toEqual(attachment.buffer);
+  } finally {
+    for (const { url } of savedPhotos) {
+      const deleted = await page.request.delete(url, { headers: { origin: baseURL! } });
+      expect(deleted.status(), await deleted.text()).toBe(204);
+    }
+  }
+>>>>>>> Stashed changes
 });
 
 test('mieszkaniec wysyła zgłoszenie usterki w części wspólnej', async ({
