@@ -68,7 +68,7 @@ const accountNavigation = [
     href: '/requests',
     label: 'Zgłoszenia',
     icon: ClipboardList,
-    audiences: ['admin', 'resident'],
+    audiences: ['admin', 'resident', 'technician'],
   },
   {
     href: '/my-requests',

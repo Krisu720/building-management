@@ -45,6 +45,10 @@ export class ResidentsService {
     });
   }
 
+  unassignApartment(residentId: string) {
+    return this.assignApartment(residentId, null);
+  }
+
   private async selectResidents(db: QueryableDb, where: SQL) {
     const rows = await db
       .select({

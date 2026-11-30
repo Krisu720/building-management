@@ -8,6 +8,7 @@ export const issueStatus = pgEnum('issue_status', [
   'in_progress',
   'resolved',
   'rejected',
+  'cancelled',
 ]);
 
 export const issues = pgTable(

@@ -3,39 +3,29 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, ClipboardList, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, ClipboardList, Search } from 'lucide-react';
 import { useAccount } from '@/components/account/account-shell';
-import { isAdmin } from '@/lib/user-display';
+import { StatusHistory } from '@/components/ui/status-history';
+import { StatusIndicator } from '@/components/ui/status-indicator';
+import { getPanelRole } from '@/lib/user-display';
 import {
   formatIssueNumber,
   matchesIssueNumberQuery,
 } from '@/lib/issue-number';
 import { MaintenanceRequestForm } from './maintenance-request-form';
+import { RequestPhotos } from './request-photos';
+import { issueStatuses } from './issue-statuses';
+import { ResidentRequestAction } from './resident-request-action';
+import { RequestStatus, useAssignedIssues } from './request-status';
+import { RequestTechnician } from './request-technician';
 import { useIssuesFindAll, useIssuesFindMine } from '@/lib/api/generated';
 import { getApiErrorMessage } from '@/lib/api/fetch';
 import type { IssueListItem } from '@/lib/api/models';
 
-const issueStatuses = {
-  new: {
-    label: 'Nowe',
-    className: 'border-[#dce8fc] bg-[#f6f9ff] text-[#0866f5]',
-  },
-  in_progress: {
-    label: 'W realizacji',
-    className: 'border-[#f4e2b8] bg-[#fffaf0] text-[#966414]',
-  },
-  resolved: {
-    label: 'Rozwiązane',
-    className: 'border-[#d8eadf] bg-[#f3faf6] text-[#26734b]',
-  },
-  rejected: {
-    label: 'Odrzucone',
-    className: 'border-[#f0d2ce] bg-[#fff6f4] text-[#a03830]',
-  },
-} satisfies Record<
-  IssueListItem['status'],
-  { label: string; className: string }
->;
+const filterSelectClassName =
+  'h-9 w-full min-w-0 appearance-none truncate rounded-md border border-[#dfe5ed] bg-white pl-2 pr-8 text-[13px] text-[#344054] focus-visible:outline-2 focus-visible:outline-[#0866f5]';
+const filterArrowClassName =
+  'pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#526077]';
 
 const dateFormatter = new Intl.DateTimeFormat('pl-PL', {
   dateStyle: 'medium',
@@ -46,11 +36,16 @@ const dateFormatter = new Intl.DateTimeFormat('pl-PL', {
 function RequestItem({
   issue,
   personal,
+  canAssign,
+  canUpdateStatus,
 }: {
   issue: IssueListItem;
   personal: boolean;
+  canAssign: boolean;
+  canUpdateStatus: boolean;
 }) {
   const status = issueStatuses[issue.status];
+  const residentAction = issue.status === 'resolved' ? 'reopen' : issue.canCancel ? 'cancel' : null;
 
   return (
     <li className="min-w-0 px-6 py-5 max-[560px]:px-4">
@@ -62,14 +57,12 @@ function RequestItem({
           >
             {issue.title}
           </h3>
-          <span
-            className={
-              'shrink-0 rounded-md border px-2.5 py-1 text-[12px] font-medium ' +
-              status.className
-            }
-          >
-            {status.label}
-          </span>
+          <div className="flex max-w-full shrink-0 flex-col items-end gap-2 max-[560px]:self-end">
+            <StatusIndicator {...status} />
+            {personal && residentAction && (
+              <ResidentRequestAction key={residentAction} issue={issue} action={residentAction} />
+            )}
+          </div>
         </div>
         <p className="mt-2 whitespace-pre-wrap break-words text-[14px] leading-[1.7] text-[#526077]">
           {issue.description}
@@ -117,36 +110,76 @@ function RequestItem({
               {formatIssueNumber(issue.number)}
             </dd>
           </div>
+          {!personal && !!issue.photos?.length && (
+            <div className="min-w-0">
+              <dt className="sr-only">Zdjęcia zgłoszenia</dt>
+              <dd>
+                <RequestPhotos photos={issue.photos} />
+              </dd>
+            </div>
+          )}
+          <div className={personal ? 'min-w-0' : 'min-w-0 min-[561px]:col-start-2'}>
+            <dt className="text-[#8792a2]">Pracownik techniczny</dt>
+            <dd className="mt-1 break-words text-[#526077]">
+              {canAssign && issue.status !== 'cancelled'
+                ? <RequestTechnician issue={issue} />
+                : issue.technician?.name ?? 'Bez przypisania'}
+            </dd>
+          </div>
         </dl>
+        {canUpdateStatus && issue.status !== 'cancelled' && issue.status !== 'rejected' && (
+          <RequestStatus issue={issue} />
+        )}
+        {personal && !!issue.photos?.length && (
+          <div className="mt-4">
+            <RequestPhotos photos={issue.photos} />
+          </div>
+        )}
+        <StatusHistory resource="issues" id={issue.id} statuses={issueStatuses} />
       </article>
     </li>
   );
 }
 
-function RequestList({ personal = false }: { personal?: boolean }) {
+function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
   const [numberFilter, setNumberFilter] = useState('');
+  const [buildingFilter, setBuildingFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const personal = role === 'resident';
+  const assigned = role === 'technician';
+  const canAssign = role === 'admin';
   const allIssues = useIssuesFindAll(undefined, {
-    query: { enabled: !personal, staleTime: 0 },
+    query: { enabled: canAssign, staleTime: 0 },
   });
   const myIssues = useIssuesFindMine({
     query: { enabled: personal, staleTime: 0 },
   });
-  const query = personal ? myIssues : allIssues;
+  const assignedIssues = useAssignedIssues(assigned);
+  const query = assigned ? assignedIssues : personal ? myIssues : allIssues;
+  const listLabel = assigned ? 'Przypisane zgłoszenia' : personal ? 'Moje zgłoszenia' : 'Zgłoszenia mieszkańców';
   const issues = query.data ?? [];
+  const buildings = canAssign
+    ? [...new Map(issues.map(({ building }) => [building.id, building])).values()]
+        .sort((a, b) => a.name.localeCompare(b.name, 'pl') || a.address.localeCompare(b.address, 'pl'))
+    : [];
   const filteredIssues = personal
     ? issues
     : issues.filter((issue) =>
-        matchesIssueNumberQuery(issue.number, numberFilter),
+        matchesIssueNumberQuery(issue.number, numberFilter) &&
+        (!buildingFilter || issue.building.id === buildingFilter) &&
+        (!statusFilter || issue.status === statusFilter),
       );
 
   return (
     <div className="mx-auto max-w-[1360px] px-7 pb-5 pt-7 max-[1100px]:px-8 max-[800px]:px-5 max-[560px]:px-4">
       <header className="mb-6">
         <h1 className="text-[29px] font-medium leading-[1.3] tracking-[-0.65px] text-[#1c2738] max-[560px]:text-[27px]">
-          {personal ? 'Moje zgłoszenia' : 'Zgłoszenia'}
+          {canAssign ? 'Zgłoszenia' : listLabel}
         </h1>
         <p className="mt-2 text-[14px] leading-[1.7] text-[#7a8799]">
-          {personal
+          {assigned
+            ? 'Zgłoszenia usterek przydzielone do Ciebie.'
+            : personal
             ? 'Twoje zgłoszenia usterek i ich statusy.'
             : 'Zgłoszenia usterek od mieszkańców.'}
         </p>
@@ -172,20 +205,58 @@ function RequestList({ personal = false }: { personal?: boolean }) {
             </h2>
           </div>
           {!personal && (
-            <div className="relative w-full max-w-[240px] max-[560px]:max-w-none">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8792a2]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={numberFilter}
-                onChange={(event) => setNumberFilter(event.target.value)}
-                aria-label="Szukaj po numerze zgłoszenia"
-                placeholder="Szukaj nr, np. #1001"
-                className="h-9 w-full rounded-md border border-[#dfe5ed] bg-white pl-8 pr-3 text-[13px] text-[#344054] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[#9aa5b4] focus:border-[#70a8fa] focus:shadow-[0_0_0_3px_#0866f510]"
-              />
+            <div className={canAssign
+              ? 'ml-auto grid w-full max-w-[580px] grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1.1fr)] items-center gap-2'
+              : 'w-full max-w-[240px] max-[560px]:max-w-none'}>
+              {canAssign && (
+                <>
+                  <div className="relative min-w-0">
+                    <select
+                      aria-label="Filtruj po budynku"
+                      className={filterSelectClassName}
+                      value={buildingFilter}
+                      onChange={(event) => setBuildingFilter(event.target.value)}
+                    >
+                      <option value="">Wszystkie budynki</option>
+                      {buildings.map(({ id, name, address }) => (
+                        <option key={id} value={id}>{name} — {address}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={15} aria-hidden="true" className={filterArrowClassName} />
+                  </div>
+                  <div className="relative min-w-0">
+                    <select
+                      aria-label="Filtruj po statusie"
+                      className={filterSelectClassName}
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value)}
+                    >
+                      <option value="">Wszystkie statusy</option>
+                      {Object.entries(issueStatuses)
+                        .filter(([value]) => value !== 'rejected')
+                        .map(([value, { label }]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                    </select>
+                    <ChevronDown size={15} aria-hidden="true" className={filterArrowClassName} />
+                  </div>
+                </>
+              )}
+              <div className="relative min-w-0">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8792a2]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={numberFilter}
+                  onChange={(event) => setNumberFilter(event.target.value)}
+                  aria-label="Szukaj po numerze zgłoszenia"
+                  placeholder="Szukaj nr, np. #1001"
+                  className="h-9 w-full rounded-md border border-[#dfe5ed] bg-white pl-8 pr-3 text-[13px] text-[#344054] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[#9aa5b4] focus:border-[#70a8fa] focus:shadow-[0_0_0_3px_#0866f510]"
+                />
+              </div>
             </div>
           )}
         </header>
@@ -212,24 +283,36 @@ function RequestList({ personal = false }: { personal?: boolean }) {
           </div>
         ) : filteredIssues.length ? (
           <ul
-            aria-label={personal ? 'Moje zgłoszenia' : 'Zgłoszenia mieszkańców'}
-            className="divide-y divide-[#edf0f5]"
+            aria-label={listLabel}
+            className="divide-y-2 divide-[#edf0f5]"
           >
             {filteredIssues.map((issue) => (
-              <RequestItem key={issue.id} issue={issue} personal={personal} />
+              <RequestItem
+                key={issue.id}
+                issue={issue}
+                personal={personal}
+                canAssign={canAssign}
+                canUpdateStatus={canAssign || assigned}
+              />
             ))}
           </ul>
-        ) : issues.length ? (
+        ) : issues.length || buildingFilter || statusFilter ? (
           <div className="px-6 py-12 text-center">
             <p className="text-[14px] text-[#526077]">
-              Brak zgłoszeń o numerze pasującym do „{numberFilter.trim()}”.
+              {buildingFilter || statusFilter
+                ? 'Brak zgłoszeń pasujących do wybranych filtrów.'
+                : `Brak zgłoszeń o numerze pasującym do „${numberFilter.trim()}”.`}
             </p>
             <button
               type="button"
-              onClick={() => setNumberFilter('')}
+              onClick={() => {
+                setNumberFilter('');
+                setBuildingFilter('');
+                setStatusFilter('');
+              }}
               className="mt-4 rounded-md border border-[#dfe5ed] px-4 py-2 text-[14px] text-[#526077] transition-colors duration-150 hover:bg-[#f6f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ea8ff]"
             >
-              Wyczyść filtr
+              {canAssign ? 'Wyczyść filtry' : 'Wyczyść filtr'}
             </button>
           </div>
         ) : (
@@ -241,7 +324,9 @@ function RequestList({ personal = false }: { personal?: boolean }) {
               Brak zgłoszeń do wyświetlenia
             </h3>
             <p className="mt-2 max-w-[340px] text-[14px] leading-[1.7] text-[#8792a2]">
-              {personal
+              {assigned
+                ? 'Nie masz jeszcze przypisanych zgłoszeń.'
+                : personal
                 ? 'Tutaj pojawią się Twoje zgłoszenia po wysłaniu ich do administracji.'
                 : 'W tym miejscu pojawią się zgłoszenia usterek przesłane przez mieszkańców.'}
             </p>
@@ -262,17 +347,18 @@ function RequestList({ personal = false }: { personal?: boolean }) {
 
 export function RequestsView() {
   const { user } = useAccount();
-  return isAdmin(user.role) ? <RequestList /> : <MaintenanceRequestForm />;
+  const role = getPanelRole(user.role);
+  return role === 'resident' ? <MaintenanceRequestForm /> : <RequestList role={role} />;
 }
 
 export function MyRequestsView() {
   const { user } = useAccount();
   const router = useRouter();
-  const administrator = isAdmin(user.role);
+  const role = getPanelRole(user.role);
 
   useEffect(() => {
-    if (administrator) router.replace('/requests');
-  }, [administrator, router]);
+    if (role !== 'resident') router.replace('/requests');
+  }, [role, router]);
 
-  return administrator ? null : <RequestList personal />;
+  return role === 'resident' ? <RequestList role={role} /> : null;
 }

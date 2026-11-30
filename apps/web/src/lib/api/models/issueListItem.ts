@@ -7,9 +7,12 @@
 import type { IssueListItemApartment } from './issueListItemApartment';
 import type { IssueListItemBuilding } from './issueListItemBuilding';
 import type { IssueListItemReporter } from './issueListItemReporter';
-import type { IssueListItemStatus } from './issueListItemStatus';
+import type { IssueListItemTechnician } from './issueListItemTechnician';
+import type { IssuePhoto } from './issuePhoto';
+import type { IssueStatus } from './issueStatus';
 
 export interface IssueListItem {
+  canCancel: boolean;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   id: string;
   /**
@@ -19,7 +22,7 @@ export interface IssueListItem {
   number: number;
   title: string;
   description: string;
-  status: IssueListItemStatus;
+  status: IssueStatus;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   buildingId: string;
   /**
@@ -40,4 +43,7 @@ export interface IssueListItem {
   apartment: IssueListItemApartment;
   /** @nullable */
   reporter: IssueListItemReporter;
+  /** @nullable */
+  technician: IssueListItemTechnician;
+  photos: IssuePhoto[];
 }

@@ -1,4 +1,13 @@
-import { ROLES, type CreateInspection } from '@building-management/contracts';
+import {
+  ROLES,
+  UPCOMING_INSPECTION_DAYS,
+  type CompleteInspection,
+  type CreateInspection,
+  type InspectionScheduleState,
+  type InspectionStatus,
+  type ListInspectionsQuery,
+  type UpdateInspection,
+} from '@building-management/contracts';
 import {
   apartments,
   buildings,
@@ -7,14 +16,48 @@ import {
   user,
   type Database,
 } from '@building-management/db';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  or,
+  type SQL,
+} from 'drizzle-orm';
+import { hasRole, type RoleInput } from '../auth/roles.util.js';
 
-function hasRole(roleValue: string | null | undefined, target: string) {
-  return (roleValue ?? '')
-    .split(',')
-    .some((value) => value.trim() === target);
+export interface InspectionActor {
+  userId: string;
+  role: RoleInput;
+}
+
+const ACTIVE_INSPECTION_STATUSES: InspectionStatus[] = ['scheduled', 'in_progress'];
+const UPCOMING_WINDOW_MS = UPCOMING_INSPECTION_DAYS * 24 * 60 * 60 * 1000;
+
+export function computeInspectionScheduleState(
+  status: InspectionStatus,
+  scheduledAt: Date,
+  now: Date = new Date(),
+): InspectionScheduleState {
+  if (status === 'completed' || status === 'cancelled') return null;
+  const scheduledMs = scheduledAt.getTime();
+  const nowMs = now.getTime();
+  if (scheduledMs < nowMs) return 'overdue';
+  if (scheduledMs <= nowMs + UPCOMING_WINDOW_MS) return 'upcoming';
+  return null;
 }
 
 @Injectable()
@@ -62,8 +105,22 @@ export class InspectionsService {
     });
   }
 
-  findAll() {
-    return this.list();
+  findAll(query: ListInspectionsQuery = {}) {
+    const now = new Date();
+    const conditions: SQL[] = [];
+    if (query.buildingId) conditions.push(eq(inspections.buildingId, query.buildingId));
+    if (query.status) conditions.push(eq(inspections.status, query.status));
+    if (query.timing === 'overdue') {
+      conditions.push(inArray(inspections.status, ACTIVE_INSPECTION_STATUSES));
+      conditions.push(lt(inspections.scheduledAt, now));
+    } else if (query.timing === 'upcoming') {
+      const upcomingEnd = new Date(now.getTime() + UPCOMING_WINDOW_MS);
+      conditions.push(inArray(inspections.status, ACTIVE_INSPECTION_STATUSES));
+      conditions.push(gte(inspections.scheduledAt, now));
+      conditions.push(lte(inspections.scheduledAt, upcomingEnd));
+    }
+
+    return this.list(conditions.length ? and(...conditions) : undefined, now);
   }
 
   async findMine(userId: string) {
@@ -97,7 +154,94 @@ export class InspectionsService {
     return this.list(conditions.length === 1 ? conditions[0] : or(...conditions));
   }
 
-  private async list(where?: SQL) {
+  async findOne(inspectionId: string, actor: InspectionActor) {
+    await this.assertCanReadInspection(inspectionId, actor);
+    const [inspection] = await this.list(eq(inspections.id, inspectionId));
+    if (!inspection) throw new NotFoundException(`Przegląd ${inspectionId} nie istnieje`);
+
+    const history = await this.selectHistory(inspectionId);
+    return { ...inspection, history };
+  }
+
+  async getHistory(inspectionId: string, actor: InspectionActor) {
+    await this.assertCanReadInspection(inspectionId, actor);
+    return this.selectHistory(inspectionId);
+  }
+
+  async update(inspectionId: string, data: UpdateInspection, changedBy: string) {
+    const existing = await this.getInspectionOrThrow(inspectionId);
+
+    if (data.technicianId !== undefined && data.technicianId !== null) {
+      await this.assertTechnician(data.technicianId);
+    }
+
+    const nextScheduledAt = data.scheduledAt ? new Date(data.scheduledAt) : existing.scheduledAt;
+    const nextStatus = data.status ?? existing.status;
+    const nextTechnicianId =
+      data.technicianId === undefined ? existing.technicianId : data.technicianId;
+
+    const recordHistory =
+      nextStatus !== existing.status ||
+      nextScheduledAt.getTime() !== existing.scheduledAt.getTime();
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(inspections)
+        .set({
+          scheduledAt: nextScheduledAt,
+          status: nextStatus,
+          technicianId: nextTechnicianId,
+        })
+        .where(eq(inspections.id, inspectionId));
+
+      if (recordHistory) {
+        await tx.insert(inspectionHistory).values({
+          inspectionId,
+          status: nextStatus,
+          scheduledAt: nextScheduledAt,
+          changedBy,
+        });
+      }
+    });
+
+    const [updated] = await this.list(eq(inspections.id, inspectionId));
+    return updated!;
+  }
+
+  async complete(inspectionId: string, data: CompleteInspection, actor: InspectionActor) {
+    const existing = await this.getInspectionOrThrow(inspectionId);
+    const isAdmin = hasRole(actor.role, ROLES.ADMIN);
+
+    if (!isAdmin && existing.technicianId !== actor.userId) {
+      throw new ForbiddenException('Możesz zapisać wynik tylko przypisanego sobie przeglądu');
+    }
+
+    if (existing.status === 'cancelled') {
+      throw new BadRequestException('Nie można oznaczyć anulowanego przeglądu jako wykonany');
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(inspections)
+        .set({
+          status: 'completed',
+          result: data.result,
+        })
+        .where(eq(inspections.id, inspectionId));
+
+      await tx.insert(inspectionHistory).values({
+        inspectionId,
+        status: 'completed',
+        scheduledAt: existing.scheduledAt,
+        changedBy: actor.userId,
+      });
+    });
+
+    const [updated] = await this.list(eq(inspections.id, inspectionId));
+    return updated!;
+  }
+
+  private async list(where?: SQL, now: Date = new Date()) {
     const rows = await this.db
       .select({
         ...getTableColumns(inspections),
@@ -116,7 +260,74 @@ export class InspectionsService {
       ...inspection,
       apartment: apartmentRef?.id ? apartmentRef : null,
       technician: technicianRef?.id ? technicianRef : null,
+      scheduleState: computeInspectionScheduleState(inspection.status, inspection.scheduledAt, now),
     }));
+  }
+
+  private async selectHistory(inspectionId: string) {
+    const rows = await this.db
+      .select({
+        id: inspectionHistory.id,
+        inspectionId: inspectionHistory.inspectionId,
+        status: inspectionHistory.status,
+        scheduledAt: inspectionHistory.scheduledAt,
+        changedAt: inspectionHistory.changedAt,
+        changedByRef: { id: user.id, name: user.name, email: user.email },
+      })
+      .from(inspectionHistory)
+      .leftJoin(user, eq(user.id, inspectionHistory.changedBy))
+      .where(eq(inspectionHistory.inspectionId, inspectionId))
+      .orderBy(asc(inspectionHistory.changedAt));
+
+    return rows.map(({ changedByRef, ...entry }) => ({
+      ...entry,
+      changedBy: changedByRef?.id ? changedByRef : null,
+    }));
+  }
+
+  private async getInspectionOrThrow(inspectionId: string) {
+    const [inspection] = await this.db
+      .select({
+        id: inspections.id,
+        buildingId: inspections.buildingId,
+        apartmentId: inspections.apartmentId,
+        scheduledAt: inspections.scheduledAt,
+        status: inspections.status,
+        technicianId: inspections.technicianId,
+      })
+      .from(inspections)
+      .where(eq(inspections.id, inspectionId));
+
+    if (!inspection) {
+      throw new NotFoundException(`Przegląd ${inspectionId} nie istnieje`);
+    }
+    return inspection;
+  }
+
+  private async assertCanReadInspection(inspectionId: string, actor: InspectionActor) {
+    const inspection = await this.getInspectionOrThrow(inspectionId);
+    if (hasRole(actor.role, ROLES.ADMIN)) return inspection;
+    if (hasRole(actor.role, ROLES.TECHNICIAN) && inspection.technicianId === actor.userId) {
+      return inspection;
+    }
+
+    const [currentUser] = await this.db
+      .select({
+        apartmentId: user.apartmentId,
+        buildingId: apartments.buildingId,
+      })
+      .from(user)
+      .leftJoin(apartments, eq(apartments.id, user.apartmentId))
+      .where(eq(user.id, actor.userId));
+
+    if (currentUser?.apartmentId && currentUser.buildingId) {
+      if (inspection.apartmentId === currentUser.apartmentId) return inspection;
+      if (inspection.apartmentId === null && inspection.buildingId === currentUser.buildingId) {
+        return inspection;
+      }
+    }
+
+    throw new ForbiddenException('Brak dostępu do tego przeglądu');
   }
 
   private async assertBuildingAndApartments(buildingId: string, apartmentIds: string[]) {

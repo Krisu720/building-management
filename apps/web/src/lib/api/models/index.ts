@@ -36,3 +36,5 @@ export * from './residentListItem';
 export * from './usersFindAllParams';
 export * from './usersFindAllRole';
 export * from './userSummary';
+export * from './issueListItemTechnician';
+export * from './issuePhoto';

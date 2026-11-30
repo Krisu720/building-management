@@ -31,6 +31,8 @@ import {
   ComboboxList,
 } from '@/components/ui/combobox';
 import { FieldError } from '@/components/ui/field-error';
+import { StatusHistory } from '@/components/ui/status-history';
+import { StatusIndicator, type StatusLabel } from '@/components/ui/status-indicator';
 import { getApiErrorMessage } from '@/lib/api/fetch';
 import {
   getInspectionsFindAllQueryKey,
@@ -43,6 +45,7 @@ import {
 } from '@/lib/api/generated';
 import type { InspectionListItem } from '@/lib/api/models';
 import { getPanelRole, isAdmin } from '@/lib/user-display';
+import { InspectionCompletion } from './inspection-completion';
 import {
   createInspectionFormSchema,
   getInspectionTechnicians,
@@ -74,26 +77,11 @@ const scopeOptions = [
 ] as const;
 
 const inspectionStatuses = {
-  scheduled: {
-    label: 'Zaplanowany',
-    className: 'border-[#dce8fc] bg-[#f6f9ff] text-[#0866f5]',
-  },
-  in_progress: {
-    label: 'W trakcie',
-    className: 'border-[#f4e2b8] bg-[#fffaf0] text-[#966414]',
-  },
-  completed: {
-    label: 'Zakończony',
-    className: 'border-[#d8eadf] bg-[#f3faf6] text-[#26734b]',
-  },
-  cancelled: {
-    label: 'Anulowany',
-    className: 'border-[#f0d2ce] bg-[#fff6f4] text-[#a03830]',
-  },
-} satisfies Record<
-  InspectionListItem['status'],
-  { label: string; className: string }
->;
+  scheduled: { label: 'Zaplanowany', tone: 'blue' },
+  in_progress: { label: 'W trakcie', tone: 'amber' },
+  completed: { label: 'Zakończony', tone: 'green' },
+  cancelled: { label: 'Anulowany', tone: 'gray' },
+} satisfies Record<InspectionListItem['status'], StatusLabel>;
 
 const dateFormatter = new Intl.DateTimeFormat('pl-PL', {
   dateStyle: 'long',
@@ -120,7 +108,7 @@ type InspectionConfirmation = {
 const inspectionListCopy = {
   admin: {
     description: 'Lista przeglądów części wspólnych i mieszkań.',
-    heading: 'Zaplanowane przeglądy',
+    heading: 'Lista przeglądów',
     empty: 'Brak przeglądów do wyświetlenia.',
   },
   resident: {
@@ -199,6 +187,8 @@ function InspectionsListSection({
   role: ReturnType<typeof getPanelRole>;
   userId: string;
 }) {
+  const [buildingFilter, setBuildingFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const personal = role !== 'admin';
   const technician = role === 'technician';
   const { heading, empty } = inspectionListCopy[role];
@@ -209,21 +199,43 @@ function InspectionsListSection({
     query: { enabled: personal, staleTime: 0 },
   });
   const query = personal ? mineQuery : allQuery;
-  const inspections = (query.data ?? []).filter(
-    (inspection) => !technician || inspection.technicianId === userId,
+  const inspections = query.data ?? [];
+  const buildings = personal
+    ? []
+    : [...new Map(inspections.map(({ building }) => [building.id, building])).values()]
+        .sort((a, b) => a.name.localeCompare(b.name, 'pl') || a.address.localeCompare(b.address, 'pl'));
+  const visibleInspections = inspections.filter(
+    (inspection) =>
+      (!technician || inspection.technicianId === userId) &&
+      (!buildingFilter || inspection.building.id === buildingFilter) &&
+      (!statusFilter || inspection.status === statusFilter),
   );
 
   return (
     <section className={sectionClassName}>
-      <h2 className={sectionHeadingClassName}>
-        <CalendarCheck
-          size={20}
-          strokeWidth={1.7}
-          className="text-[#0866f5]"
-          aria-hidden="true"
-        />
-        {heading}
-      </h2>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0f5] px-6 py-4 max-[560px]:px-4">
+        <h2 className="flex items-center gap-2.5 text-[17px] font-semibold text-[#263448]">
+          <CalendarCheck size={20} strokeWidth={1.7} className="text-[#0866f5]" aria-hidden="true" />
+          {heading}
+        </h2>
+        <div className={personal
+          ? 'ml-auto w-full max-w-[200px] max-[560px]:max-w-none'
+          : 'ml-auto grid w-full max-w-[420px] grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2'}>
+          {!personal && (
+            <InspectionSelect aria-label="Filtruj po budynku" value={buildingFilter} onChange={(event) => setBuildingFilter(event.target.value)}>
+              <option value="">Wszystkie budynki</option>
+              {buildings.map(({ id, name, address }) => (
+                <option key={id} value={id}>{name} — {address}</option>
+              ))}
+            </InspectionSelect>
+          )}
+          <InspectionSelect aria-label="Filtruj po statusie" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="">Wszystkie statusy</option>
+            <option value="scheduled">Zaplanowane</option>
+            <option value="completed">Zakończone</option>
+          </InspectionSelect>
+        </div>
+      </header>
       {query.isPending ? (
         <p
           role="status"
@@ -245,10 +257,12 @@ function InspectionsListSection({
             {query.isFetching ? 'Ładowanie…' : 'Spróbuj ponownie'}
           </button>
         </div>
-      ) : inspections.length ? (
-        <ul aria-label={heading} className="divide-y divide-[#edf0f5]">
-          {inspections.map((inspection) => {
+      ) : visibleInspections.length ? (
+        <ul aria-label={heading} className="divide-y-2 divide-[#edf0f5]">
+          {visibleInspections.map((inspection) => {
             const status = inspectionStatuses[inspection.status];
+            const canComplete = technician &&
+              (inspection.status === 'scheduled' || inspection.status === 'in_progress');
             return (
               <li
                 key={inspection.id}
@@ -262,14 +276,7 @@ function InspectionsListSection({
                     >
                       {getInspectionTypeLabel(inspection)}
                     </h3>
-                    <span
-                      className={
-                        'shrink-0 rounded-md border px-2.5 py-1 text-[12px] font-medium ' +
-                        status.className
-                      }
-                    >
-                      {status.label}
-                    </span>
+                    <StatusIndicator {...status} />
                   </div>
                   <dl
                     className={
@@ -310,7 +317,8 @@ function InspectionsListSection({
                       </div>
                     )}
                   </dl>
-                  {technician && inspection.result?.trim() && (
+                  {canComplete && <InspectionCompletion inspection={inspection} />}
+                  {(!personal || technician) && !canComplete && inspection.result?.trim() && (
                     <div className="mt-4 border-t border-[#edf0f5] pt-3 text-[13px]">
                       <h4 className="font-medium text-[#263448]">
                         Wynik przeglądu
@@ -320,11 +328,26 @@ function InspectionsListSection({
                       </p>
                     </div>
                   )}
+                  <StatusHistory resource="inspections" id={inspection.id} statuses={inspectionStatuses} />
                 </article>
               </li>
             );
           })}
         </ul>
+      ) : buildingFilter || statusFilter ? (
+        <div className="px-6 py-10 text-center text-sm text-[#526077]">
+          <p>Brak przeglądów pasujących do wybranych filtrów.</p>
+          <button
+            type="button"
+            className="mt-4 rounded-md border border-[#dfe5ed] px-4 py-2 hover:bg-[#f6f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ea8ff]"
+            onClick={() => {
+              setBuildingFilter('');
+              setStatusFilter('');
+            }}
+          >
+            Wyczyść filtry
+          </button>
+        </div>
       ) : (
         <p className="px-6 py-10 text-center text-sm text-[#526077]">{empty}</p>
       )}

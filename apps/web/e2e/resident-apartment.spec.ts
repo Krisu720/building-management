@@ -153,7 +153,7 @@ test('mieszkaniec po przypisaniu do mieszkania widzi przeglądy swojego mieszkan
   expect(labels.sort()).toEqual([inspections[0]!.typeLabel, inspections[1]!.typeLabel].sort());
 });
 
-test('administrator przypisuje mieszkańca do mieszkania z listy mieszkańców', async ({
+test('administrator przypisuje i odpina mieszkańca z listy mieszkańców', async ({
   page,
   request,
   baseURL,
@@ -207,6 +207,28 @@ test('administrator przypisuje mieszkańca do mieszkania z listy mieszkańców',
   await expect(apartmentCell(page, resident.name)).toContainText(
     `${lipowa.address} · mieszkanie 14`,
   );
+
+  const unassign = cell.getByRole('button', {
+    name: `Odepnij od mieszkania: ${resident.name}`,
+  });
+  const confirmation = page.getByRole('dialog', { name: 'Odepnij od mieszkania' });
+  await unassign.click();
+  await confirmation.getByRole('button', { name: 'Anuluj' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(cell).toContainText('mieszkanie 14');
+
+  await unassign.click();
+  await confirmation.getByRole('button', { name: 'Odepnij', exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(assign).toBeVisible();
+
+  const unassigned = await db.query<{ apartment_id: string | null }>(
+    'select apartment_id from "user" where id = $1',
+    [resident.id],
+  );
+  expect(unassigned.rows).toEqual([{ apartment_id: null }]);
+  await page.reload();
+  await expect(assign).toBeVisible();
 });
 
 test('usunięcie mieszkania zdejmuje przypisanie mieszkańca', async ({
