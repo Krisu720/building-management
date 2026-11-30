@@ -2348,6 +2348,9 @@
       "IssueListItem": {
         "type": "object",
         "properties": {
+          "canCancel": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -2487,6 +2490,7 @@
           }
         },
         "required": [
+          "canCancel",
           "id",
           "number",
           "title",
@@ -2659,6 +2663,9 @@
       "IssueDetail": {
         "type": "object",
         "properties": {
+          "canCancel": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -2804,6 +2811,7 @@
           }
         },
         "required": [
+          "canCancel",
           "id",
           "number",
           "title",

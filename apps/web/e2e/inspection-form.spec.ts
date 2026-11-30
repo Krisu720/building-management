@@ -154,7 +154,7 @@ test('administrator planuje przegląd części wspólnej z przypisanym technikie
 
   await page.goto('/inspections');
   const item = page
-    .getByRole('list', { name: 'Zaplanowane przeglądy' })
+    .getByRole('list', { name: 'Lista przeglądów' })
     .getByRole('article', { name: 'Instalacja gazowa' })
     .filter({ hasText: building.name });
   await expect(item).toContainText(`${building.name} — ${building.address}`);
@@ -227,7 +227,7 @@ test('administrator planuje przegląd własnego rodzaju dla wybranych mieszkań'
 
   await page.goto('/inspections');
   const items = page
-    .getByRole('list', { name: 'Zaplanowane przeglądy' })
+    .getByRole('list', { name: 'Lista przeglądów' })
     .getByRole('article', { name: typeLabel });
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText('Bez przypisania');

@@ -102,6 +102,7 @@ export const UpdateIssueStatusSchema = z
   .meta({ id: 'UpdateIssueStatus' });
 
 export const IssueListItemSchema = IssueSchema.extend({
+  canCancel: z.boolean(),
   building: IssueBuildingRefSchema,
   apartment: z.object({ id: z.uuid(), number: z.string() }).nullable(),
   reporter: IssueUserRefSchema.nullable(),

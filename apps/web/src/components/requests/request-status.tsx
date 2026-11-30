@@ -1,12 +1,21 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { statusHistoryQueryKey } from '@/components/ui/status-history';
 import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
 import { getIssuesFindAllQueryKey, getIssuesFindMineQueryKey } from '@/lib/api/generated';
 import type { IssueListItem } from '@/lib/api/models';
 
 export const assignedIssuesQueryKey = ['/api/issues/assigned'] as const;
+
+export function useAssignedIssues(enabled: boolean) {
+  return useQuery({
+    queryKey: assignedIssuesQueryKey,
+    queryFn: ({ signal }) => apiFetch<IssueListItem[]>(assignedIssuesQueryKey[0], { signal }),
+    enabled,
+    staleTime: 0,
+  });
+}
 
 const statusActions = [
   { status: 'in_progress', label: 'Oznacz jako w trakcie' },
@@ -28,9 +37,9 @@ export function RequestStatus({ issue }: { issue: IssueListItem }) {
         current?.map((item) => (item.id === updated.id ? updated : item)),
       );
       void queryClient.invalidateQueries({ queryKey: assignedIssuesQueryKey });
-      void queryClient.invalidateQueries({ queryKey: getIssuesFindAllQueryKey() });
       void queryClient.invalidateQueries({ queryKey: getIssuesFindMineQueryKey() });
       void queryClient.invalidateQueries({ queryKey: statusHistoryQueryKey('issues', updated.id) });
+      await queryClient.invalidateQueries({ queryKey: getIssuesFindAllQueryKey() });
     },
   });
 

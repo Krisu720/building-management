@@ -22,7 +22,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { hasRole, type RoleInput } from '../auth/roles.util.js';
 import { PhotosService } from '../photos/photos.service.js';
@@ -221,22 +221,21 @@ export class IssuesService {
   }
 
   async cancel(issueId: string, userId: string) {
-    const existing = await this.getIssueOrThrow(issueId);
-    if (existing.reporterId !== userId) {
-      throw new ForbiddenException('Możesz anulować tylko własne zgłoszenie');
-    }
-    if (existing.status !== 'new') {
-      throw new BadRequestException(
-        'Można anulować tylko zgłoszenie, którego realizacja jeszcze się nie rozpoczęła',
-      );
-    }
-
     await this.db.transaction(async (tx) => {
+      const existing = await this.getIssueOrThrow(issueId, tx);
+      if (existing.reporterId !== userId) {
+        throw new ForbiddenException('Możesz anulować tylko własne zgłoszenie');
+      }
+
       const [changed] = await tx.update(issues)
         .set({ status: 'cancelled' })
-        .where(and(eq(issues.id, issueId), eq(issues.reporterId, userId), eq(issues.status, 'new')))
+        .where(and(eq(issues.id, issueId), this.canCancelIssue()))
         .returning({ id: issues.id });
-      if (!changed) throw new ConflictException(ISSUE_CONFLICT_MESSAGE);
+      if (!changed) {
+        throw new BadRequestException(
+          'Można anulować tylko zgłoszenie, którego realizacja jeszcze się nie rozpoczęła',
+        );
+      }
       await tx.insert(issueHistory).values({
         issueId,
         status: 'cancelled',
@@ -301,6 +300,7 @@ export class IssuesService {
     const rows = await this.db
       .select({
         ...getTableColumns(issues),
+        canCancel: this.canCancelIssue().as('can_cancel'),
         building: { id: buildings.id, name: buildings.name, address: buildings.address },
         apartmentRef: { id: apartments.id, number: apartments.number },
         reporterRef: { id: user.id, name: user.name, email: user.email },
@@ -349,8 +349,17 @@ export class IssuesService {
     }));
   }
 
-  private async getIssueOrThrow(issueId: string) {
-    const [issue] = await this.db
+  private canCancelIssue() {
+    const started = this.db.select({ id: issueHistory.id }).from(issueHistory).where(and(
+      eq(issueHistory.issueId, issues.id),
+      inArray(issueHistory.status, ['in_progress', 'resolved']),
+    ));
+
+    return sql<boolean>`(${eq(issues.status, 'new')} and ${notExists(started)})`;
+  }
+
+  private async getIssueOrThrow(issueId: string, tx?: Pick<Database, 'select'>) {
+    const query = (tx ?? this.db)
       .select({
         id: issues.id,
         status: issues.status,
@@ -361,6 +370,7 @@ export class IssuesService {
       })
       .from(issues)
       .where(eq(issues.id, issueId));
+    const [issue] = await (tx ? query.for('update') : query);
 
     if (!issue) {
       throw new NotFoundException(`Zgłoszenie ${issueId} nie istnieje`);

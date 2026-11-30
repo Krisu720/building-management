@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, ChevronDown, ClipboardList, Search } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
 import { useAccount } from '@/components/account/account-shell';
 import { StatusHistory } from '@/components/ui/status-history';
+import { StatusIndicator } from '@/components/ui/status-indicator';
 import { getPanelRole } from '@/lib/user-display';
 import {
   formatIssueNumber,
@@ -14,43 +14,13 @@ import {
 } from '@/lib/issue-number';
 import { MaintenanceRequestForm } from './maintenance-request-form';
 import { RequestPhotos } from './request-photos';
+import { issueStatuses } from './issue-statuses';
 import { ResidentRequestAction } from './resident-request-action';
-import { assignedIssuesQueryKey, RequestStatus } from './request-status';
+import { RequestStatus, useAssignedIssues } from './request-status';
 import { RequestTechnician } from './request-technician';
 import { useIssuesFindAll, useIssuesFindMine } from '@/lib/api/generated';
-import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
+import { getApiErrorMessage } from '@/lib/api/fetch';
 import type { IssueListItem } from '@/lib/api/models';
-
-const issueStatuses = {
-  new: {
-    label: 'Nowe',
-    className: 'border-[#dce8fc] bg-[#f6f9ff] text-[#0866f5]',
-  },
-  in_progress: {
-    label: 'W trakcie',
-    className: 'border-[#f4e2b8] bg-[#fffaf0] text-[#966414]',
-  },
-  resolved: {
-    label: 'Zakończone',
-    className: 'border-[#d8eadf] bg-[#f3faf6] text-[#26734b]',
-  },
-  rejected: {
-    label: 'Odrzucone',
-    className: 'border-[#f0d2ce] bg-[#fff6f4] text-[#a03830]',
-  },
-  cancelled: {
-    label: 'Anulowane',
-    className: 'border-[#e5eaf1] bg-[#f7f8fa] text-[#526077]',
-  },
-} satisfies Record<
-  IssueListItem['status'],
-  { label: string; className: string }
->;
-
-const residentActions: Partial<Record<IssueListItem['status'], 'cancel' | 'reopen'>> = {
-  new: 'cancel',
-  resolved: 'reopen',
-};
 
 const filterSelectClassName =
   'h-9 w-full min-w-0 appearance-none truncate rounded-md border border-[#dfe5ed] bg-white pl-2 pr-8 text-[13px] text-[#344054] focus-visible:outline-2 focus-visible:outline-[#0866f5]';
@@ -75,7 +45,7 @@ function RequestItem({
   canUpdateStatus: boolean;
 }) {
   const status = issueStatuses[issue.status];
-  const residentAction = residentActions[issue.status];
+  const residentAction = issue.status === 'resolved' ? 'reopen' : issue.canCancel ? 'cancel' : null;
 
   return (
     <li className="min-w-0 px-6 py-5 max-[560px]:px-4">
@@ -88,14 +58,7 @@ function RequestItem({
             {issue.title}
           </h3>
           <div className="flex max-w-full shrink-0 flex-col items-end gap-2 max-[560px]:self-end">
-            <span
-              className={
-                'shrink-0 rounded-md border px-2.5 py-1 text-[12px] font-medium ' +
-                status.className
-              }
-            >
-              {status.label}
-            </span>
+            <StatusIndicator {...status} />
             {personal && residentAction && (
               <ResidentRequestAction key={residentAction} issue={issue} action={residentAction} />
             )}
@@ -191,12 +154,7 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
   const myIssues = useIssuesFindMine({
     query: { enabled: personal, staleTime: 0 },
   });
-  const assignedIssues = useQuery({
-    queryKey: assignedIssuesQueryKey,
-    queryFn: ({ signal }) => apiFetch<IssueListItem[]>('/api/issues/assigned', { signal }),
-    enabled: assigned,
-    staleTime: 0,
-  });
+  const assignedIssues = useAssignedIssues(assigned);
   const query = assigned ? assignedIssues : personal ? myIssues : allIssues;
   const listLabel = assigned ? 'Przypisane zgłoszenia' : personal ? 'Moje zgłoszenia' : 'Zgłoszenia mieszkańców';
   const issues = query.data ?? [];
@@ -275,7 +233,7 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
                     >
                       <option value="">Wszystkie statusy</option>
                       {Object.entries(issueStatuses)
-                        .filter(([value]) => value !== 'rejected' && value !== 'in_progress')
+                        .filter(([value]) => value !== 'rejected')
                         .map(([value, { label }]) => (
                           <option key={value} value={value}>{label}</option>
                         ))}
@@ -326,7 +284,7 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
         ) : filteredIssues.length ? (
           <ul
             aria-label={listLabel}
-            className="divide-y divide-[#edf0f5]"
+            className="divide-y-2 divide-[#edf0f5]"
           >
             {filteredIssues.map((issue) => (
               <RequestItem
@@ -334,7 +292,7 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
                 issue={issue}
                 personal={personal}
                 canAssign={canAssign}
-                canUpdateStatus={assigned}
+                canUpdateStatus={canAssign || assigned}
               />
             ))}
           </ul>

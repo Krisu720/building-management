@@ -2,9 +2,11 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
+import { StatusIndicator } from '@/components/ui/status-indicator';
 import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
 import type { IssueListItem } from '@/lib/api/models';
 import { formatIssueNumber } from '@/lib/issue-number';
+import { issueStatuses } from './issue-statuses';
 
 export const commonIssuesQueryKey = ['/api/issues/common'] as const;
 
@@ -38,7 +40,10 @@ export function CommonIssues({ buildingId }: { buildingId: string }) {
             <li key={issue.id} className="space-y-1 px-3 py-2">
               <p className="break-words font-medium text-[#263448]">{issue.title}</p>
               <p className="whitespace-pre-wrap break-words">{issue.description}</p>
-              <p>{formatIssueNumber(issue.number)} · {issue.status === 'new' ? 'Nowe' : 'W trakcie'}</p>
+              <p className="flex flex-wrap items-baseline gap-x-3">
+                <span>{formatIssueNumber(issue.number)}</span>
+                <StatusIndicator {...issueStatuses[issue.status]} />
+              </p>
             </li>
           ))}
         </ul>

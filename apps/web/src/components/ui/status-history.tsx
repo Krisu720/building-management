@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
+import { StatusIndicator, type StatusLabel } from './status-indicator';
 
 type HistoryResource = 'issues' | 'inspections';
 
@@ -31,7 +32,7 @@ export function StatusHistory({
 }: {
   resource: HistoryResource;
   id: string;
-  statuses: Readonly<Record<string, { label: string }>>;
+  statuses: Readonly<Partial<Record<string, StatusLabel>>>;
 }) {
   const [open, setOpen] = useState(false);
   const queryKey = statusHistoryQueryKey(resource, id);
@@ -63,7 +64,7 @@ export function StatusHistory({
               {history.data.map(({ id, status, changedAt, scheduledAt }) => (
                 <li key={id} className="py-2">
                   <div className="flex flex-wrap items-baseline gap-x-3">
-                    <span className="font-medium text-[#263448]">{statuses[status]?.label ?? status}</span>
+                    <StatusIndicator {...(statuses[status] ?? { label: status, tone: 'gray' })} />
                     <time dateTime={changedAt}>{dateFormatter.format(new Date(changedAt))}</time>
                   </div>
                   {scheduledAt && (
