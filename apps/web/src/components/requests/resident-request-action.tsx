@@ -3,6 +3,7 @@
 import { Popover } from '@base-ui/react/popover';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { statusHistoryQueryKey } from '@/components/ui/status-history';
 import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
 import { getIssuesFindAllQueryKey, getIssuesFindMineQueryKey } from '@/lib/api/generated';
 import type { IssueListItem } from '@/lib/api/models';
@@ -59,6 +60,7 @@ export function ResidentRequestAction({
       void queryClient.invalidateQueries({ queryKey: getIssuesFindAllQueryKey() });
       void queryClient.invalidateQueries({ queryKey: assignedIssuesQueryKey });
       void queryClient.invalidateQueries({ queryKey: commonIssuesQueryKey });
+      void queryClient.invalidateQueries({ queryKey: statusHistoryQueryKey('issues', updated.id) });
     },
   });
 

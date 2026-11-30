@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
+import { statusHistoryQueryKey } from '@/components/ui/status-history';
 import { apiFetch, getApiErrorMessage } from '@/lib/api/fetch';
 import { getInspectionsFindAllQueryKey, getInspectionsFindMineQueryKey } from '@/lib/api/generated';
 import type { InspectionListItem } from '@/lib/api/models';
@@ -27,6 +28,7 @@ export function InspectionCompletion({ inspection }: { inspection: InspectionLis
       );
       void queryClient.invalidateQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: getInspectionsFindAllQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: statusHistoryQueryKey('inspections', updated.id) });
     },
   });
 

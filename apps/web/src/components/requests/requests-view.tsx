@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, ClipboardList, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, ClipboardList, Search } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useAccount } from '@/components/account/account-shell';
+import { StatusHistory } from '@/components/ui/status-history';
 import { getPanelRole } from '@/lib/user-display';
 import {
   formatIssueNumber,
@@ -50,6 +51,11 @@ const residentActions: Partial<Record<IssueListItem['status'], 'cancel' | 'reope
   new: 'cancel',
   resolved: 'reopen',
 };
+
+const filterSelectClassName =
+  'h-9 w-full min-w-0 appearance-none truncate rounded-md border border-[#dfe5ed] bg-white pl-2 pr-8 text-[13px] text-[#344054] focus-visible:outline-2 focus-visible:outline-[#0866f5]';
+const filterArrowClassName =
+  'pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#526077]';
 
 const dateFormatter = new Intl.DateTimeFormat('pl-PL', {
   dateStyle: 'medium',
@@ -166,6 +172,7 @@ function RequestItem({
             <RequestPhotos photos={issue.photos} />
           </div>
         )}
+        <StatusHistory resource="issues" id={issue.id} statuses={issueStatuses} />
       </article>
     </li>
   );
@@ -173,6 +180,8 @@ function RequestItem({
 
 function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
   const [numberFilter, setNumberFilter] = useState('');
+  const [buildingFilter, setBuildingFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const personal = role === 'resident';
   const assigned = role === 'technician';
   const canAssign = role === 'admin';
@@ -191,10 +200,16 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
   const query = assigned ? assignedIssues : personal ? myIssues : allIssues;
   const listLabel = assigned ? 'Przypisane zgłoszenia' : personal ? 'Moje zgłoszenia' : 'Zgłoszenia mieszkańców';
   const issues = query.data ?? [];
+  const buildings = canAssign
+    ? [...new Map(issues.map(({ building }) => [building.id, building])).values()]
+        .sort((a, b) => a.name.localeCompare(b.name, 'pl') || a.address.localeCompare(b.address, 'pl'))
+    : [];
   const filteredIssues = personal
     ? issues
     : issues.filter((issue) =>
-        matchesIssueNumberQuery(issue.number, numberFilter),
+        matchesIssueNumberQuery(issue.number, numberFilter) &&
+        (!buildingFilter || issue.building.id === buildingFilter) &&
+        (!statusFilter || issue.status === statusFilter),
       );
 
   return (
@@ -232,20 +247,58 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
             </h2>
           </div>
           {!personal && (
-            <div className="relative w-full max-w-[240px] max-[560px]:max-w-none">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8792a2]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={numberFilter}
-                onChange={(event) => setNumberFilter(event.target.value)}
-                aria-label="Szukaj po numerze zgłoszenia"
-                placeholder="Szukaj nr, np. #1001"
-                className="h-9 w-full rounded-md border border-[#dfe5ed] bg-white pl-8 pr-3 text-[13px] text-[#344054] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[#9aa5b4] focus:border-[#70a8fa] focus:shadow-[0_0_0_3px_#0866f510]"
-              />
+            <div className={canAssign
+              ? 'ml-auto grid w-full max-w-[580px] grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1.1fr)] items-center gap-2'
+              : 'w-full max-w-[240px] max-[560px]:max-w-none'}>
+              {canAssign && (
+                <>
+                  <div className="relative min-w-0">
+                    <select
+                      aria-label="Filtruj po budynku"
+                      className={filterSelectClassName}
+                      value={buildingFilter}
+                      onChange={(event) => setBuildingFilter(event.target.value)}
+                    >
+                      <option value="">Wszystkie budynki</option>
+                      {buildings.map(({ id, name, address }) => (
+                        <option key={id} value={id}>{name} — {address}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={15} aria-hidden="true" className={filterArrowClassName} />
+                  </div>
+                  <div className="relative min-w-0">
+                    <select
+                      aria-label="Filtruj po statusie"
+                      className={filterSelectClassName}
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value)}
+                    >
+                      <option value="">Wszystkie statusy</option>
+                      {Object.entries(issueStatuses)
+                        .filter(([value]) => value !== 'rejected' && value !== 'in_progress')
+                        .map(([value, { label }]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                    </select>
+                    <ChevronDown size={15} aria-hidden="true" className={filterArrowClassName} />
+                  </div>
+                </>
+              )}
+              <div className="relative min-w-0">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8792a2]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={numberFilter}
+                  onChange={(event) => setNumberFilter(event.target.value)}
+                  aria-label="Szukaj po numerze zgłoszenia"
+                  placeholder="Szukaj nr, np. #1001"
+                  className="h-9 w-full rounded-md border border-[#dfe5ed] bg-white pl-8 pr-3 text-[13px] text-[#344054] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[#9aa5b4] focus:border-[#70a8fa] focus:shadow-[0_0_0_3px_#0866f510]"
+                />
+              </div>
             </div>
           )}
         </header>
@@ -285,17 +338,23 @@ function RequestList({ role }: { role: ReturnType<typeof getPanelRole> }) {
               />
             ))}
           </ul>
-        ) : issues.length ? (
+        ) : issues.length || buildingFilter || statusFilter ? (
           <div className="px-6 py-12 text-center">
             <p className="text-[14px] text-[#526077]">
-              Brak zgłoszeń o numerze pasującym do „{numberFilter.trim()}”.
+              {buildingFilter || statusFilter
+                ? 'Brak zgłoszeń pasujących do wybranych filtrów.'
+                : `Brak zgłoszeń o numerze pasującym do „${numberFilter.trim()}”.`}
             </p>
             <button
               type="button"
-              onClick={() => setNumberFilter('')}
+              onClick={() => {
+                setNumberFilter('');
+                setBuildingFilter('');
+                setStatusFilter('');
+              }}
               className="mt-4 rounded-md border border-[#dfe5ed] px-4 py-2 text-[14px] text-[#526077] transition-colors duration-150 hover:bg-[#f6f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6ea8ff]"
             >
-              Wyczyść filtr
+              {canAssign ? 'Wyczyść filtry' : 'Wyczyść filtr'}
             </button>
           </div>
         ) : (
