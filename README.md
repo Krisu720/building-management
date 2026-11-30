@@ -15,6 +15,15 @@ Projekt realizowany w ramach przedmiotu **Projekt Systemu Aplikacji Multimedialn
 - Przeglądanie listy mieszkańców i przypisywanie im mieszkań.
 - Planowanie przeglądów technicznych i przypisywanie techników.
 - Wyświetlanie przeglądów dotyczących mieszkańca oraz przeglądów przypisanych technikowi.
+- Dodawanie zdjęć do zgłoszeń i ich podgląd z powiększeniem.
+- Wyszukiwanie zgłoszeń po numerze oraz filtrowanie zgłoszeń i przeglądów według budynku i statusu w panelu administratora.
+- Przydzielanie zgłoszeń technikom, zmiana ich statusu przez przypisanego technika i wyświetlanie przydziału mieszkańcowi.
+- Sprawdzanie bieżących zgłoszeń dotyczących części wspólnych przed dodaniem kolejnego.
+- Anulowanie własnych zgłoszeń przed rozpoczęciem prac i ponowne otwieranie zakończonych zgłoszeń.
+- Zapisywanie wyników przeglądów przez techników, podgląd wyników przez administratora oraz historia zmian statusów zgłoszeń i przeglądów.
+- Wyróżnianie nadchodzących i przeterminowanych przeglądów w panelach administratora i mieszkańca.
+- Podsumowanie zgłoszeń i wykres ich statusów w panelu administratora.
+- Odpinanie mieszkańców od przypisanych mieszkań.
 
 # Technologie 
 
