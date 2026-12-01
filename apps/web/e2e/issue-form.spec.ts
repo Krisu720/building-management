@@ -225,8 +225,6 @@ test('mieszkaniec wysyła zgłoszenie usterki w mieszkaniu', async ({
   await expect(preview.getByRole('img', { name: 'Zdjęcie 2 do zgłoszenia' })).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(preview).toBeHidden();
-<<<<<<< Updated upstream
-=======
 });
 
 test('mieszkaniec wysyła zdjęcie z formularza i otwiera je po odświeżeniu', async ({
@@ -294,7 +292,6 @@ test('mieszkaniec wysyła zdjęcie z formularza i otwiera je po odświeżeniu', 
       expect(deleted.status(), await deleted.text()).toBe(204);
     }
   }
->>>>>>> Stashed changes
 });
 
 test('mieszkaniec wysyła zgłoszenie usterki w części wspólnej', async ({
